@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
+import { useStoredDateRange } from "@/lib/hooks/useStoredDateRange";
 import clsx from "clsx";
 import {
   Calendar,
@@ -71,8 +71,8 @@ export default function ReportsPage() {
   const { vendorPayments } = useVendorPayments();
 
   const todayStr = toDateInputValue(new Date());
-  const [fromDate, setFromDate] = useState(todayStr);
-  const [toDate, setToDate] = useState(todayStr);
+  // Kept in the browser tab so a refresh doesn't throw the picked dates away.
+  const [fromDate, toDate, setDateRange] = useStoredDateRange("financial-summary", todayStr);
 
   const rangeStart = new Date(`${fromDate}T00:00:00`);
   const rangeEndInput = new Date(`${toDate}T23:59:59.999`);
@@ -189,7 +189,7 @@ export default function ReportsPage() {
             <input
               type="date"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(e) => e.target.value && setDateRange(e.target.value, toDate)}
               className="text-xs font-extrabold text-accent-700 outline-none bg-transparent"
             />
           </label>
@@ -199,7 +199,7 @@ export default function ReportsPage() {
             <input
               type="date"
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={(e) => e.target.value && setDateRange(fromDate, e.target.value)}
               className="text-xs font-extrabold text-accent-700 outline-none bg-transparent"
             />
           </label>

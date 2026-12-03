@@ -15,8 +15,10 @@ import { usePosStore } from "@/lib/store";
 import { useAllTickets } from "@/lib/hooks/useOrders";
 import { useReceipts } from "@/lib/hooks/useBilling";
 import { useMenu } from "@/lib/hooks/useMenu";
+import { useStoredDateRange } from "@/lib/hooks/useStoredDateRange";
 import { useStaff } from "@/lib/hooks/useStaff";
 import {
+  calendarWeek,
   ordersCompletedInRange,
   priorityUnitsSoldInRange,
   priorityUnitsSoldByCategoryInRange,
@@ -25,7 +27,8 @@ import { salesByWaiter } from "@/lib/reports";
 import { avatarColorFor, initials } from "@/components/tickets/ticketStatus";
 import WeekOnWeekReport from "@/components/performance/WeekOnWeekReport";
 import DailyOrdersChart from "@/components/performance/DailyOrdersChart";
-import DateRangeFilter, { toDateInputValue } from "@/components/performance/DateRangeFilter";
+import { toDateInputValue } from "@/components/performance/DateRangeFilter";
+import WeekPicker from "@/components/performance/WeekPicker";
 
 type ViewMode = "cards" | "list";
 
@@ -37,39 +40,28 @@ export default function PerformanceTrackerPage() {
 
   const [viewMode, setViewMode] = useState<ViewMode>("cards");
 
-  const todayStr = toDateInputValue(new Date());
-  const [fromDate, setFromDate] = useState(todayStr);
-  const [toDate, setToDate] = useState(todayStr);
+  const now = new Date();
+  const todayStr = toDateInputValue(now);
+  // One picked date, kept in the browser tab so a refresh doesn't lose it.
+  const [pickedDate, , setPickedRange] = useStoredDateRange("performance-week", todayStr);
+  const picked = new Date(`${pickedDate > todayStr ? todayStr : pickedDate}T00:00:00`);
 
-  const rangeStart = new Date(`${fromDate}T00:00:00`);
-  const rangeEndInput = new Date(`${toDate}T23:59:59.999`);
-  // If "to" ends up before "from" (e.g. mid-edit), just treat it as a
-  // single-day range on "from" rather than showing an empty/negative range.
-  const rangeEnd =
-    rangeEndInput < rangeStart
-      ? new Date(
-          rangeStart.getFullYear(),
-          rangeStart.getMonth(),
-          rangeStart.getDate(),
-          23, 59, 59, 999
-        )
-      : rangeEndInput;
+  // The page shows the week the picked date falls in (Sunday to Saturday —
+  // the same weeks as the table below), counted
+  // up to today if that week isn't over yet, and compares it with the week
+  // before it.
+  const week = calendarWeek(picked);
+  const rangeStart = week.start;
+  const rangeEnd = week.end > now ? now : week.end;
+  const previousWeek = calendarWeek(
+    new Date(week.start.getFullYear(), week.start.getMonth(), week.start.getDate() - 1)
+  );
+  const previousRangeStart = previousWeek.start;
+  const previousRangeEnd = previousWeek.end;
+
   const { receipts } = useReceipts({ start: rangeStart, end: rangeEnd });
-  const isSingleDay = fromDate === toDate;
-  const rangeLabel = isSingleDay
-    ? rangeStart.toLocaleDateString("en-KE", {
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      })
-    : `${rangeStart.toLocaleDateString("en-KE", { month: "long", day: "numeric" })} – ${rangeEnd.toLocaleDateString("en-KE", { month: "long", day: "numeric", year: "numeric" })}`;
-  // Same-length window immediately before the selected range, so the
-  // List view's trend arrows compare "this period" to "the one before it"
-  // instead of always assuming a single day vs. yesterday.
-  const rangeLengthMs = rangeEnd.getTime() - rangeStart.getTime();
-  const previousRangeEnd = new Date(rangeStart.getTime() - 1);
-  const previousRangeStart = new Date(previousRangeEnd.getTime() - rangeLengthMs);
+  const dayMonth = (d: Date) => d.toLocaleDateString("en-KE", { day: "numeric", month: "long" });
+  const rangeLabel = `Week of ${dayMonth(rangeStart)} – ${dayMonth(rangeEnd)} ${rangeEnd.getFullYear()} · compared with ${dayMonth(previousRangeStart)} – ${dayMonth(previousRangeEnd)}`;
 
   const currentStaff = staff.find((m) => m.id === currentStaffId);
   const allWaiters = staff.filter((m) => m.role === "Waiter");
@@ -124,14 +116,7 @@ export default function PerformanceTrackerPage() {
         </h1>
         <div className="flex flex-wrap items-center gap-3">
           {currentStaff?.role !== "Waiter" && (
-            <DateRangeFilter
-              from={fromDate}
-              to={toDate}
-              onChange={(f, t) => {
-                setFromDate(f);
-                setToDate(t);
-              }}
-            />
+            <WeekPicker date={pickedDate} onChange={(d) => setPickedRange(d, d)} />
           )}
           {waiters.length > 1 && (
             <div className="flex items-center gap-1 rounded-full bg-warm-50 border border-warm-200 p-1">
@@ -236,8 +221,8 @@ export default function PerformanceTrackerPage() {
                               </div>
                               <div className="text-[11px] font-semibold text-slate-400">
                                 {hasActivity
-                                  ? "Active this period"
-                                  : "No orders in this period"}
+                                  ? "Active this week"
+                                  : "No orders this week"}
                               </div>
                             </div>
                           </div>
@@ -263,7 +248,7 @@ export default function PerformanceTrackerPage() {
                                 ) : orderDelta < 0 ? (
                                   <ArrowDown size={11} />
                                 ) : null}
-                                vs {row.ordersPrevious} prior period
+                                vs {row.ordersPrevious} the week before
                               </div>
                             </>
                           ) : (
@@ -396,7 +381,7 @@ export default function PerformanceTrackerPage() {
               <DailyOrdersChart
                 tickets={tickets}
                 waiters={waiters}
-                rangeStart={rangeStart}
+                rangeStart={previousRangeStart}
                 rangeEnd={rangeEnd}
               />
             </div>

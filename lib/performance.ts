@@ -266,11 +266,10 @@ export function weekOnWeekReport(
 // ---------------------------------------------------------------------------
 // Month / week growth report (Performance Tracker table).
 //
-// Weeks are anchored to the calendar month rather than to Mondays: days
-// 1–7, 8–14, 15–21, and 22 to month-end (the last block absorbs the extra
-// 1–3 days). "Current week" is the block containing the as-of date, counted
-// only up to that date; "Last week" and "Previous week" are the two blocks
-// before it, crossing into the previous month when needed.
+// Weeks are calendar weeks, Sunday to Saturday. "Current week" is the week
+// containing the as-of date, counted only up to that date; "Last week" and
+// "Previous week" are the two full weeks before it, crossing into the
+// previous month when needed.
 // ---------------------------------------------------------------------------
 
 export interface PeriodRange {
@@ -308,18 +307,12 @@ function endOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 }
 
-function daysInMonth(year: number, month: number): number {
-  return new Date(year, month + 1, 0).getDate();
-}
 
-/** The month-anchored week block (1–7, 8–14, 15–21, 22–end) containing `d`. */
-function monthWeekBlock(d: Date): { start: Date; end: Date } {
-  const y = d.getFullYear();
-  const m = d.getMonth();
-  const idx = Math.min(Math.floor((d.getDate() - 1) / 7), 3);
-  const startDay = idx * 7 + 1;
-  const endDay = idx === 3 ? daysInMonth(y, m) : startDay + 6;
-  return { start: new Date(y, m, startDay), end: endOfDay(new Date(y, m, endDay)) };
+/** The calendar week (Sunday 00:00 → Saturday 23:59:59.999) containing `d`. */
+export function calendarWeek(d: Date): { start: Date; end: Date } {
+  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
+  const end = endOfDay(new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6));
+  return { start, end };
 }
 
 function fullRange(start: Date, end: Date): PeriodRange {
@@ -339,14 +332,18 @@ export function monthWeekReport(
   const y = asOf.getFullYear();
   const m = asOf.getMonth();
 
-  const monthToDate = fullRange(new Date(y, m, 1), asOf);
+  // A month that's already over counts in full; only the month still in
+  // progress stops at today ("month to date").
+  const monthEnd = endOfDay(new Date(y, m + 1, 0));
+  const now = new Date();
+  const monthToDate = fullRange(new Date(y, m, 1), monthEnd < now ? monthEnd : now);
   const lastMonth = fullRange(new Date(y, m - 1, 1), endOfDay(new Date(y, m, 0)));
 
-  const currentBlock = monthWeekBlock(asOf);
+  const currentBlock = calendarWeek(asOf);
   const currentWeek = fullRange(currentBlock.start, asOf);
-  const lastBlock = monthWeekBlock(addDays(currentBlock.start, -1));
+  const lastBlock = calendarWeek(addDays(currentBlock.start, -1));
   const lastWeek = fullRange(lastBlock.start, lastBlock.end);
-  const prevBlock = monthWeekBlock(addDays(lastBlock.start, -1));
+  const prevBlock = calendarWeek(addDays(lastBlock.start, -1));
   const previousWeek = fullRange(prevBlock.start, prevBlock.end);
 
   const paidByWaiter = new Map<string, number[]>();

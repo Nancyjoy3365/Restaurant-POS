@@ -3,12 +3,7 @@
 import clsx from "clsx";
 import { TrendingUp } from "lucide-react";
 import type { Ticket } from "@/lib/types";
-import {
-  monthWeekReport,
-  ordersCompletedInRange,
-  type MonthWeekRow,
-  type PeriodRange,
-} from "@/lib/performance";
+import { monthWeekReport, type MonthWeekRow, type PeriodRange } from "@/lib/performance";
 import { avatarColorFor, initials } from "@/components/tickets/ticketStatus";
 
 function ordinal(n: number): string {
@@ -30,9 +25,17 @@ function rangeText(r: PeriodRange): string {
     : `${ordinal(r.start.getDate())} ${monthShort(r.start)} – ${ordinal(r.end.getDate())} ${monthShort(r.end)}`;
 }
 
+function formatGrowth(n: number): string {
+  return `${n > 0 ? "+" : ""}${n}`;
+}
+
+function growthClass(n: number): string {
+  return n > 0 ? "text-status-free" : n < 0 ? "text-rose-600" : "text-slate-400";
+}
+
 type Figures = Omit<MonthWeekRow, "waiterId" | "name">;
 
-// Weeks first, then months — order counts only, no growth figures.
+// Weeks first (with the week-on-week difference), then months.
 function FigureCells({ f, bold = false }: { f: Figures; bold?: boolean }) {
   const num = clsx("px-3 py-3 text-right tabular-nums", bold ? "font-black" : "font-bold");
   return (
@@ -40,21 +43,21 @@ function FigureCells({ f, bold = false }: { f: Figures; bold?: boolean }) {
       <td className={clsx(num, "text-slate-500")}>{f.previousWeek}</td>
       <td className={clsx(num, "text-slate-700")}>{f.lastWeek}</td>
       <td className={clsx(num, "text-slate-900")}>{f.currentWeek}</td>
+      <td className={clsx(num, growthClass(f.wowGrowth))}>{formatGrowth(f.wowGrowth)}</td>
       <td className="w-4 border-l border-warm-200" aria-hidden />
       <td className={clsx(num, "text-slate-500")}>{f.lastMonth}</td>
       <td className={clsx(num, "text-slate-900")}>{f.monthToDate}</td>
+      <td className={clsx(num, growthClass(f.momGrowth))}>{formatGrowth(f.momGrowth)}</td>
     </>
   );
 }
 
-// The month/week columns are always measured from today and define their own
-// fixed periods. The "Selected Dates" column is the exception: it counts
-// orders across whatever range the Performance Tracker's date filter is set
-// to, whether that's one day, a few days, a week or several months.
+// Every column is measured back from the end of the Performance Tracker's
+// selected date range (capped at today): pick 1st–31st Oct and "Month" is
+// October, "Last Month" is September, and the weeks are October's last three.
 export default function WeekOnWeekReport({
   tickets,
   waiters,
-  rangeStart,
   rangeEnd,
 }: {
   tickets: Ticket[];
@@ -62,7 +65,12 @@ export default function WeekOnWeekReport({
   rangeStart: Date;
   rangeEnd: Date;
 }) {
-  const report = monthWeekReport(tickets, waiters, new Date());
+  const now = new Date();
+  // A range ending in the future (e.g. "this month") stops at today so the
+  // current week/month aren't padded with days that haven't happened yet.
+  const asOf = rangeEnd > now ? now : rangeEnd;
+  const isToday = asOf.toDateString() === now.toDateString();
+  const report = monthWeekReport(tickets, waiters, asOf);
   const { totals } = report;
   // Ranked by orders this week, then month to date.
   const rows = [...report.rows].sort(
@@ -71,26 +79,28 @@ export default function WeekOnWeekReport({
       b.monthToDate - a.monthToDate ||
       a.name.localeCompare(b.name)
   );
-  const selectedById = new Map(
-    waiters.map((w) => [w.id, ordersCompletedInRange(tickets, w.id, rangeStart, rangeEnd)])
-  );
-  const selectedTotal = [...selectedById.values()].reduce((s, n) => s + n, 0);
-  const selectedSub =
-    rangeStart.toDateString() === rangeEnd.toDateString()
-      ? `${ordinal(rangeStart.getDate())} ${monthShort(rangeStart)}`
-      : rangeText({ start: rangeStart, end: rangeEnd, days: 0 });
-  const selectedCell = "px-3 py-3 text-right tabular-nums bg-accent-50/40 border-r border-warm-200";
+  const monthName = (d: Date) => d.toLocaleDateString("en-KE", { month: "long" });
   const weekColumns: { label: string; sub?: string; muted?: boolean }[] = [
     { label: "Previous Week", sub: rangeText(report.previousWeek), muted: true },
     { label: "Last Week", sub: rangeText(report.lastWeek) },
     {
-      label: "Current Week",
+      label: isToday ? "Current Week" : "Selected Week",
       sub: `${rangeText(report.currentWeek)} (${report.currentWeek.days}d)`,
     },
+    { label: "Week Difference", sub: "vs last week" },
   ];
   const monthColumns: { label: string; sub?: string; muted?: boolean }[] = [
-    { label: "Last Month", sub: report.lastMonth.start.toLocaleDateString("en-KE", { month: "long" }), muted: true },
-    { label: "Month to Date", sub: rangeText(report.monthToDate) },
+    { label: "Last Month", sub: monthName(report.lastMonth.start), muted: true },
+    {
+      // Only the month still in progress is "to date"; a past month is whole.
+      label:
+        report.monthToDate.start.getMonth() === now.getMonth() &&
+        report.monthToDate.start.getFullYear() === now.getFullYear()
+          ? "Month to Date"
+          : monthName(report.monthToDate.start),
+      sub: rangeText(report.monthToDate),
+    },
+    { label: "Month Difference", sub: "vs last month" },
   ];
 
   const headCell = (c: { label: string; sub?: string; muted?: boolean }) => (
@@ -115,8 +125,11 @@ export default function WeekOnWeekReport({
           <TrendingUp size={18} className="text-accent-600" /> Weekly &amp; Monthly Orders
         </h2>
         <p className="text-xs font-semibold text-slate-500 mt-0.5">
-          Orders completed · weeks run 1st–7th, 8th–14th, 15th–21st and 22nd–month end ·
-          ranked by orders this week
+          Orders completed · weeks run Sunday to Saturday ·
+          ranked by orders in the {isToday ? "current" : "selected"} week
+          {!isToday && (
+            <> · as of {asOf.toLocaleDateString("en-KE", { day: "numeric", month: "long", year: "numeric" })}</>
+          )}
         </p>
       </div>
 
@@ -130,12 +143,6 @@ export default function WeekOnWeekReport({
                 <tr>
                   <th className="text-left px-4 py-3 w-10 align-top">#</th>
                   <th className="text-left px-2 py-3 align-top">Waiter</th>
-                  <th className="text-right px-3 py-3 whitespace-nowrap align-top text-slate-900 bg-accent-50/40 border-r border-warm-200">
-                    Selected Dates
-                    <div className="normal-case font-bold tracking-normal text-slate-400 min-h-4">
-                      {selectedSub}
-                    </div>
-                  </th>
                   {weekColumns.map(headCell)}
                   <th className="w-4 border-l border-warm-200" aria-hidden />
                   {monthColumns.map(headCell)}
@@ -166,18 +173,12 @@ export default function WeekOnWeekReport({
                         </span>
                       </div>
                     </td>
-                    <td className={clsx(selectedCell, "font-black text-slate-900")}>
-                      {selectedById.get(r.waiterId) ?? 0}
-                    </td>
                     <FigureCells f={r} />
                   </tr>
                 ))}
                 <tr className="border-t-2 border-warm-200 bg-warm-50">
                   <td className="px-4 py-3" />
                   <td className="px-2 py-3 font-black text-slate-900">Total</td>
-                  <td className={clsx(selectedCell, "font-black text-slate-900")}>
-                    {selectedTotal}
-                  </td>
                   <FigureCells f={totals} bold />
                 </tr>
               </tbody>
