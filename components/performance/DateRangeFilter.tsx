@@ -18,19 +18,27 @@ export function toDateInputValue(d: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-// Returns [from, to] as date-input strings. Weeks start on Monday.
+// Returns [from, to] as date-input strings. Weeks start on Sunday, matching
+// the Sunday–Saturday weeks in the Performance Tracker's table.
 function presetDates(preset: Preset, now = new Date()): [string, string] {
   const y = now.getFullYear();
   const m = now.getMonth();
   const today = toDateInputValue(now);
   if (preset === "this-week") {
-    const mondayOffset = (now.getDay() + 6) % 7;
-    return [toDateInputValue(new Date(y, m, now.getDate() - mondayOffset)), today];
+    return [toDateInputValue(new Date(y, m, now.getDate() - now.getDay())), today];
   }
   if (preset === "this-month") {
     return [toDateInputValue(new Date(y, m, 1)), today];
   }
   return [toDateInputValue(new Date(y, m - 1, 1)), toDateInputValue(new Date(y, m, 0))];
+}
+
+/** Whether [from, to] is exactly one of the preset ranges (This week, etc.). */
+export function isPresetRange(from: string, to: string): boolean {
+  return PRESETS.some((p) => {
+    const [f, t] = presetDates(p.id);
+    return f === from && t === to;
+  });
 }
 
 export default function DateRangeFilter({

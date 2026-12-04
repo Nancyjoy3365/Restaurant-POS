@@ -14,6 +14,7 @@ import type {
   Ticket,
 } from "./types";
 import { payoutForRange } from "./payroll";
+import type { WeekMonthPeriods } from "./performance";
 
 // Cost of goods sold for a set of receipts, using each dish's Recipe →
 // Ingredient unit cost. Only dishes with a Recipe defined contribute to
@@ -245,6 +246,65 @@ export function itemsSoldReport(receipts: Receipt[], menu: MenuItem[]): ItemsSol
     return { group, total: rows.reduce((sum, r) => sum + r.total, 0), rows };
   });
   return { groups, totalQty, distinctMenuItems: menuItemIds.size };
+}
+
+export interface ItemWeekMonthRow {
+  key: string;
+  name: string;
+  previousWeek: number;
+  lastWeek: number;
+  currentWeek: number;
+  lastMonth: number;
+  monthToDate: number;
+}
+
+export interface ItemWeekMonthGroup {
+  group: SalesGroup;
+  rows: ItemWeekMonthRow[];
+}
+
+// Units sold per item in each week/month window (see weekMonthPeriods in
+// lib/performance), grouped and named exactly like itemsSoldReport — it runs
+// that same tally once per window and lines the results up by item.
+export function itemsWeekMonthReport(
+  receipts: Receipt[],
+  menu: MenuItem[],
+  periods: WeekMonthPeriods
+): ItemWeekMonthGroup[] {
+  const keys = ["previousWeek", "lastWeek", "currentWeek", "lastMonth", "monthToDate"] as const;
+  const byGroup = new Map<SalesGroup, Map<string, ItemWeekMonthRow>>();
+
+  for (const k of keys) {
+    const { start, end } = periods[k];
+    const inWindow = receipts.filter(
+      (r) => r.issuedAt >= start.getTime() && r.issuedAt <= end.getTime()
+    );
+    for (const g of itemsSoldReport(inWindow, menu).groups) {
+      const rows = byGroup.get(g.group) ?? new Map<string, ItemWeekMonthRow>();
+      for (const r of g.rows) {
+        const row = rows.get(r.key) ?? {
+          key: r.key,
+          name: r.name,
+          previousWeek: 0,
+          lastWeek: 0,
+          currentWeek: 0,
+          lastMonth: 0,
+          monthToDate: 0,
+        };
+        row[k] += r.total;
+        rows.set(r.key, row);
+      }
+      byGroup.set(g.group, rows);
+    }
+  }
+
+  return SALES_GROUP_ORDER.filter((g) => byGroup.has(g)).map((group) => ({
+    group,
+    rows: Array.from(byGroup.get(group)!.values()).sort(
+      (a, b) =>
+        b.monthToDate - a.monthToDate || b.currentWeek - a.currentWeek || a.name.localeCompare(b.name)
+    ),
+  }));
 }
 
 export interface WaiterSalesRow {

@@ -324,11 +324,18 @@ function pct(change: number, base: number): number | null {
   return base > 0 ? (change / base) * 100 : null;
 }
 
-export function monthWeekReport(
-  tickets: Ticket[],
-  waiters: { id: string; name: string }[],
-  asOf: Date
-): MonthWeekReport {
+export interface WeekMonthPeriods {
+  previousWeek: PeriodRange;
+  lastWeek: PeriodRange;
+  currentWeek: PeriodRange;
+  lastMonth: PeriodRange;
+  monthToDate: PeriodRange;
+}
+
+// The five comparison windows measured back from `asOf` — shared by the
+// waiter table (Performance Tracker) and the item table (Financial Summary)
+// so both always use identical weeks and months.
+export function weekMonthPeriods(asOf: Date): WeekMonthPeriods {
   const y = asOf.getFullYear();
   const m = asOf.getMonth();
 
@@ -336,8 +343,15 @@ export function monthWeekReport(
   // progress stops at today ("month to date").
   const monthEnd = endOfDay(new Date(y, m + 1, 0));
   const now = new Date();
-  const monthToDate = fullRange(new Date(y, m, 1), monthEnd < now ? monthEnd : now);
-  const lastMonth = fullRange(new Date(y, m - 1, 1), endOfDay(new Date(y, m, 0)));
+  const monthIsOver = monthEnd < now;
+  const monthToDate = fullRange(new Date(y, m, 1), monthIsOver ? monthEnd : now);
+  // Last month covers the same days as monthToDate (1st–3rd Dec is compared
+  // with 1st–3rd Nov), or the whole month when this one is complete. The day
+  // is capped at last month's length (31st Mar → 28th/29th Feb).
+  const lastMonthEndDay = monthIsOver
+    ? new Date(y, m, 0).getDate()
+    : Math.min(now.getDate(), new Date(y, m, 0).getDate());
+  const lastMonth = fullRange(new Date(y, m - 1, 1), endOfDay(new Date(y, m - 1, lastMonthEndDay)));
 
   const currentBlock = calendarWeek(asOf);
   const currentWeek = fullRange(currentBlock.start, asOf);
@@ -345,6 +359,17 @@ export function monthWeekReport(
   const lastWeek = fullRange(lastBlock.start, lastBlock.end);
   const prevBlock = calendarWeek(addDays(lastBlock.start, -1));
   const previousWeek = fullRange(prevBlock.start, prevBlock.end);
+
+  return { previousWeek, lastWeek, currentWeek, lastMonth, monthToDate };
+}
+
+export function monthWeekReport(
+  tickets: Ticket[],
+  waiters: { id: string; name: string }[],
+  asOf: Date
+): MonthWeekReport {
+  const { previousWeek, lastWeek, currentWeek, lastMonth, monthToDate } =
+    weekMonthPeriods(asOf);
 
   const paidByWaiter = new Map<string, number[]>();
   for (const t of tickets) {
@@ -373,8 +398,9 @@ export function monthWeekReport(
       previousWeek: pw,
       lastWeek: lw,
       currentWeek: cw,
-      wowGrowth: cw - lw,
-      wowPct: pct(cw - lw, lw),
+      // Two complete weeks: last week compared with the one before it.
+      wowGrowth: lw - pw,
+      wowPct: pct(lw - pw, pw),
     };
   });
 
@@ -390,6 +416,7 @@ export function monthWeekReport(
     rows.reduce((s, r) => s + (r[k] as number), 0);
   const tLm = sum("lastMonth");
   const tMtd = sum("monthToDate");
+  const tPw = sum("previousWeek");
   const tLw = sum("lastWeek");
   const tCw = sum("currentWeek");
   const totals = {
@@ -397,11 +424,11 @@ export function monthWeekReport(
     monthToDate: tMtd,
     momGrowth: tMtd - tLm,
     momPct: pct(tMtd - tLm, tLm),
-    previousWeek: sum("previousWeek"),
+    previousWeek: tPw,
     lastWeek: tLw,
     currentWeek: tCw,
-    wowGrowth: tCw - tLw,
-    wowPct: pct(tCw - tLw, tLw),
+    wowGrowth: tLw - tPw,
+    wowPct: pct(tLw - tPw, tPw),
   };
 
   return { lastMonth, monthToDate, previousWeek, lastWeek, currentWeek, rows, totals };

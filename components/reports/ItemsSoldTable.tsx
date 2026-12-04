@@ -4,13 +4,13 @@ import { Fragment, useState } from "react";
 import clsx from "clsx";
 import type { ItemsSoldReport, SalesGroup } from "@/lib/reports";
 
-type GroupFilter = "All" | SalesGroup;
+export type GroupFilter = "All" | SalesGroup;
 
-const FILTER_CHIPS: GroupFilter[] = ["All", "Main", "Juice", "Extras", "Soda & water", "Packaging"];
+export const FILTER_CHIPS: GroupFilter[] = ["All", "Main", "Juice", "Extras", "Soda & water", "Packaging"];
 
 // Same hues each category already uses on the menu/order screens
 // (lib/menuVisuals.ts), with Main on the brand accent.
-const GROUP_COLOR: Record<SalesGroup, string> = {
+export const GROUP_COLOR: Record<SalesGroup, string> = {
   Main: "bg-accent-500",
   Juice: "bg-pink-400",
   Extras: "bg-emerald-500",

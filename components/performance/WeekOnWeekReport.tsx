@@ -3,7 +3,12 @@
 import clsx from "clsx";
 import { TrendingUp } from "lucide-react";
 import type { Ticket } from "@/lib/types";
-import { monthWeekReport, type MonthWeekRow, type PeriodRange } from "@/lib/performance";
+import {
+  monthWeekReport,
+  ordersCompletedInRange,
+  type MonthWeekRow,
+  type PeriodRange,
+} from "@/lib/performance";
 import { avatarColorFor, initials } from "@/components/tickets/ticketStatus";
 
 function ordinal(n: number): string {
@@ -35,15 +40,25 @@ function growthClass(n: number): string {
 
 type Figures = Omit<MonthWeekRow, "waiterId" | "name">;
 
-// Weeks first (with the week-on-week difference), then months.
-function FigureCells({ f, bold = false }: { f: Figures; bold?: boolean }) {
+// Previous week → last week → their difference, then the current week;
+// then last month → this month (same days) → their difference.
+function FigureCells({
+  f,
+  bold = false,
+  current,
+}: {
+  f: Figures;
+  bold?: boolean;
+  // Replaces the current-week figure (e.g. one picked day's orders).
+  current?: number;
+}) {
   const num = clsx("px-3 py-3 text-right tabular-nums", bold ? "font-black" : "font-bold");
   return (
     <>
       <td className={clsx(num, "text-slate-500")}>{f.previousWeek}</td>
       <td className={clsx(num, "text-slate-700")}>{f.lastWeek}</td>
-      <td className={clsx(num, "text-slate-900")}>{f.currentWeek}</td>
       <td className={clsx(num, growthClass(f.wowGrowth))}>{formatGrowth(f.wowGrowth)}</td>
+      <td className={clsx(num, "text-slate-900")}>{current ?? f.currentWeek}</td>
       <td className="w-4 border-l border-warm-200" aria-hidden />
       <td className={clsx(num, "text-slate-500")}>{f.lastMonth}</td>
       <td className={clsx(num, "text-slate-900")}>{f.monthToDate}</td>
@@ -52,12 +67,13 @@ function FigureCells({ f, bold = false }: { f: Figures; bold?: boolean }) {
   );
 }
 
-// Every column is measured back from the end of the Performance Tracker's
-// selected date range (capped at today): pick 1st–31st Oct and "Month" is
-// October, "Last Month" is September, and the weeks are October's last three.
+// The week and month columns are measured back from the end of the
+// Performance Tracker's selected date range (capped at today). The rank order
+// follows orders completed within the selected range itself.
 export default function WeekOnWeekReport({
   tickets,
   waiters,
+  rangeStart,
   rangeEnd,
 }: {
   tickets: Ticket[];
@@ -72,35 +88,55 @@ export default function WeekOnWeekReport({
   const isToday = asOf.toDateString() === now.toDateString();
   const report = monthWeekReport(tickets, waiters, asOf);
   const { totals } = report;
-  // Ranked by orders this week, then month to date.
+
+  // Ranked by orders in the selected date range, the same order as the
+  // waiter cards above.
+  const rangeOrders = new Map(
+    waiters.map((w) => [w.id, ordersCompletedInRange(tickets, w.id, rangeStart, rangeEnd)])
+  );
+  const ordersOf = (id: string) => rangeOrders.get(id) ?? 0;
+
+  // One past day picked: that column shows just that day ("Selected
+  // Period"), not the week counted up to it.
+  const singleDayPick = !isToday && rangeStart.toDateString() === rangeEnd.toDateString();
+  const selectedTotal = waiters.reduce((s, w) => s + ordersOf(w.id), 0);
   const rows = [...report.rows].sort(
     (a, b) =>
+      ordersOf(b.waiterId) - ordersOf(a.waiterId) ||
       b.currentWeek - a.currentWeek ||
-      b.monthToDate - a.monthToDate ||
       a.name.localeCompare(b.name)
   );
+
+  // Top three by gain from the previous week to last week (two full weeks).
+  const mostImproved = [...report.rows]
+    .filter((r) => r.wowGrowth > 0)
+    .sort((a, b) => b.wowGrowth - a.wowGrowth || b.lastWeek - a.lastWeek)
+    .slice(0, 3);
+
   const monthName = (d: Date) => d.toLocaleDateString("en-KE", { month: "long" });
+  const isCurrentMonth =
+    report.monthToDate.start.getMonth() === now.getMonth() &&
+    report.monthToDate.start.getFullYear() === now.getFullYear();
+
   const weekColumns: { label: string; sub?: string; muted?: boolean }[] = [
     { label: "Previous Week", sub: rangeText(report.previousWeek), muted: true },
     { label: "Last Week", sub: rangeText(report.lastWeek) },
-    {
-      label: isToday ? "Current Week" : "Selected Week",
-      sub: `${rangeText(report.currentWeek)} (${report.currentWeek.days}d)`,
-    },
-    { label: "Week Difference", sub: "vs last week" },
+    { label: "Week Difference", sub: "last vs previous week" },
+    singleDayPick
+      ? { label: "Selected Period", sub: `${ordinal(rangeStart.getDate())} ${monthShort(rangeStart)}` }
+      : {
+          label: isToday ? "Current Week" : "Selected Week",
+          sub: `${rangeText(report.currentWeek)} (${report.currentWeek.days}d)`,
+        },
   ];
   const monthColumns: { label: string; sub?: string; muted?: boolean }[] = [
-    { label: "Last Month", sub: monthName(report.lastMonth.start), muted: true },
+    { label: "Last Month", sub: rangeText(report.lastMonth), muted: true },
     {
       // Only the month still in progress is "to date"; a past month is whole.
-      label:
-        report.monthToDate.start.getMonth() === now.getMonth() &&
-        report.monthToDate.start.getFullYear() === now.getFullYear()
-          ? "Month to Date"
-          : monthName(report.monthToDate.start),
+      label: isCurrentMonth ? "Month to Date" : monthName(report.monthToDate.start),
       sub: rangeText(report.monthToDate),
     },
-    { label: "Month Difference", sub: "vs last month" },
+    { label: "Month Difference", sub: "vs same days last month" },
   ];
 
   const headCell = (c: { label: string; sub?: string; muted?: boolean }) => (
@@ -120,13 +156,55 @@ export default function WeekOnWeekReport({
 
   return (
     <section className="space-y-4 pt-2">
+      {mostImproved.length === 0 && rows.length > 0 && (
+        <div className="rounded-2xl border border-warm-200 bg-white px-4 py-3 text-sm font-bold text-slate-500">
+          No waiter completed more orders last week than the week before, so there&apos;s no
+          most improved for this period.
+        </div>
+      )}
+
+      {mostImproved.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {mostImproved.map((r, i) => (
+            <div
+              key={r.waiterId}
+              className={clsx(
+                "rounded-2xl border px-4 py-3 flex items-center gap-3",
+                i === 0 ? "border-amber-300 bg-amber-50" : "border-warm-200 bg-white"
+              )}
+            >
+              <span
+                className={clsx(
+                  "h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-white font-black text-xs",
+                  avatarColorFor(r.waiterId)
+                )}
+              >
+                {initials(r.name)}
+              </span>
+              <div className="min-w-0">
+                <div className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">
+                  {i === 0 ? "Most improved" : `#${i + 1} most improved`}
+                </div>
+                <div className="font-extrabold text-slate-900 truncate">{r.name}</div>
+                <div className="text-xs font-bold text-status-free">
+                  {formatGrowth(r.wowGrowth)} {r.wowGrowth === 1 ? "order" : "orders"} ·{" "}
+                  <span className="text-slate-500">
+                    {r.previousWeek} → {r.lastWeek}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div>
         <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
           <TrendingUp size={18} className="text-accent-600" /> Weekly &amp; Monthly Orders
         </h2>
         <p className="text-xs font-semibold text-slate-500 mt-0.5">
-          Orders completed · weeks run Sunday to Saturday ·
-          ranked by orders in the {isToday ? "current" : "selected"} week
+          Orders completed · weeks run Sunday to Saturday · ranked by orders in the selected
+          dates
           {!isToday && (
             <> · as of {asOf.toLocaleDateString("en-KE", { day: "numeric", month: "long", year: "numeric" })}</>
           )}
@@ -154,7 +232,7 @@ export default function WeekOnWeekReport({
                     key={r.waiterId}
                     className={clsx(
                       "border-t border-warm-100",
-                      i === 0 && r.currentWeek > 0 && "bg-accent-50/60"
+                      i === 0 && ordersOf(r.waiterId) > 0 && "bg-accent-50/60"
                     )}
                   >
                     <td className="px-4 py-3 text-slate-400 font-bold">{i + 1}</td>
@@ -173,13 +251,13 @@ export default function WeekOnWeekReport({
                         </span>
                       </div>
                     </td>
-                    <FigureCells f={r} />
+                    <FigureCells f={r} current={singleDayPick ? ordersOf(r.waiterId) : undefined} />
                   </tr>
                 ))}
                 <tr className="border-t-2 border-warm-200 bg-warm-50">
                   <td className="px-4 py-3" />
                   <td className="px-2 py-3 font-black text-slate-900">Total</td>
-                  <FigureCells f={totals} bold />
+                  <FigureCells f={totals} bold current={singleDayPick ? selectedTotal : undefined} />
                 </tr>
               </tbody>
             </table>

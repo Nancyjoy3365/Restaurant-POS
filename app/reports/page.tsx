@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useStoredDateRange } from "@/lib/hooks/useStoredDateRange";
 import clsx from "clsx";
 import {
-  Calendar,
   TrendingUp,
   PiggyBank,
   Users2,
@@ -13,7 +12,6 @@ import {
   Boxes,
   Banknote,
   Smartphone,
-  BarChart3,
   Wallet,
   ArrowDownRight,
   AlertTriangle,
@@ -30,8 +28,7 @@ import {
   itemsSoldReport,
   salesByWaiter,
 } from "@/lib/reports";
-import { payoutForRange, paidLeaveAmountInRange } from "@/lib/payroll";
-import { NetTrendChart, type NetTrendPoint } from "@/components/reports/NetTrendChart";
+import { ReportsHeader } from "@/components/reports/ReportsHeader";
 import { ItemsSoldTable } from "@/components/reports/ItemsSoldTable";
 import { WaiterSalesTable } from "@/components/reports/WaiterSalesTable";
 import type { PaymentMethod } from "@/lib/types";
@@ -52,10 +49,6 @@ function toDateInputValue(d: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-// Trend chart is capped to ~2 months of daily bars — beyond that it stops
-// being readable as a "small trend chart" and just slows down the page for
-// no benefit, so it's hidden past this length rather than rendered dense.
-const MAX_TREND_DAYS = 62;
 
 export default function ReportsPage() {
   const { menu } = useMenu();
@@ -118,18 +111,6 @@ export default function ReportsPage() {
   );
   const revenueByMethod = revenueByPaymentMethod(receiptsInRange);
 
-  const paidLeaveTotal = staff.reduce(
-    (sum, member) =>
-      sum + paidLeaveAmountInRange(member, shifts, leaveRecords, rangeStart, rangeEnd),
-    0
-  );
-  const staffPayoutRows = staff
-    .map((member) => ({
-      member,
-      payout: payoutForRange(member, shifts, payments, leaveRecords, rangeStart, rangeEnd),
-    }))
-    .filter((r) => r.payout > 0);
-
   const vendorPaymentsInRangeList = vendorPayments.filter(
     (p) => p.paidAt >= rangeStart.getTime() && p.paidAt <= rangeEnd.getTime()
   );
@@ -140,34 +121,6 @@ export default function ReportsPage() {
 
   const itemsSold = itemsSoldReport(receiptsInRange, menu);
   const waiterSales = salesByWaiter(receiptsInRange, tickets, staff);
-
-  // One bar per calendar day in range, reusing the exact same breakdown
-  // function above — this is what makes the trend chart trustworthy instead
-  // of a second, potentially-inconsistent calculation.
-  const trendPoints: NetTrendPoint[] = [];
-  {
-    const cursor = new Date(rangeStart);
-    cursor.setHours(0, 0, 0, 0);
-    const lastDay = new Date(rangeEnd);
-    lastDay.setHours(0, 0, 0, 0);
-    let guard = 0;
-    while (cursor <= lastDay && guard < MAX_TREND_DAYS) {
-      const dayStart = new Date(cursor);
-      const dayEnd = new Date(cursor);
-      dayEnd.setHours(23, 59, 59, 999);
-      const dayBreakdown = computeNetBreakdown(
-        receipts, recipes, ingredients, staff, shifts, payments,
-        leaveRecords, vendorPayments, stockPurchases, dayStart, dayEnd
-      );
-      trendPoints.push({
-        dateKey: toDateInputValue(cursor),
-        label: cursor.toLocaleDateString("en-KE", { month: "short", day: "numeric" }),
-        net: dayBreakdown.net,
-      });
-      cursor.setDate(cursor.getDate() + 1);
-      guard++;
-    }
-  }
 
   const isSingleDay = fromDate === toDate;
   const rangeLabel = isSingleDay
@@ -181,30 +134,7 @@ export default function ReportsPage() {
 
   return (
     <div className="flex-1 flex flex-col lg:h-full lg:overflow-hidden">
-      <header className="sticky top-0 z-10 shrink-0 min-h-16 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3 border-b border-warm-200 bg-white">
-        <h1 className="text-xl font-black text-slate-900">Financial Summary</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 rounded-full border border-warm-200 bg-white px-3 py-2">
-            <Calendar size={14} className="text-accent-600 shrink-0" />
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => e.target.value && setDateRange(e.target.value, toDate)}
-              className="text-xs font-extrabold text-accent-700 outline-none bg-transparent"
-            />
-          </label>
-          <span className="text-xs font-extrabold text-slate-400">to</span>
-          <label className="flex items-center gap-2 rounded-full border border-warm-200 bg-white px-3 py-2">
-            <Calendar size={14} className="text-accent-600 shrink-0" />
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => e.target.value && setDateRange(fromDate, e.target.value)}
-              className="text-xs font-extrabold text-accent-700 outline-none bg-transparent"
-            />
-          </label>
-        </div>
-      </header>
+      <ReportsHeader from={fromDate} to={toDate} onChange={setDateRange} />
 
       <main className="flex-1 lg:min-h-0 overflow-y-auto p-6 space-y-6">
         <p className="text-sm font-bold text-slate-500">{rangeLabel}</p>
@@ -336,57 +266,6 @@ export default function ReportsPage() {
             </div>
             <ItemsSoldTable report={itemsSold} />
           </>
-        )}
-
-        {trendPoints.length > 1 && (
-          <div className="rounded-xl border border-warm-200 bg-white p-5">
-            <div className="flex items-center gap-2 mb-1">
-              <BarChart3 size={16} className="text-accent-600" />
-              <h2 className="font-extrabold text-slate-900">Net Trend</h2>
-            </div>
-            <p className="text-xs text-slate-500 font-semibold mb-3">
-              Net result for each day in the selected range.
-            </p>
-            <NetTrendChart points={trendPoints} />
-          </div>
-        )}
-
-        {staffPayoutRows.length > 0 && (
-          <div className="rounded-xl border border-warm-200 bg-white p-5">
-            <h2 className="font-extrabold text-slate-900 mb-1">
-              Staff Payouts
-            </h2>
-            <p className="text-xs text-slate-500 font-semibold mb-3">
-              Daily-rate staff count per day clocked in; commission is sales
-              within the selected period; monthly salaries are prorated across
-              each day&rsquo;s month.
-            </p>
-            {paidLeaveTotal > 0 && (
-              <div className="flex items-center justify-between rounded-lg bg-warm-50 px-3 py-2 mb-3 text-xs">
-                <span className="font-bold text-slate-500">
-                  Paid leave this period
-                </span>
-                <span className="font-extrabold text-slate-700">
-                  {formatKES(paidLeaveTotal)}
-                </span>
-              </div>
-            )}
-            <div className="space-y-1.5">
-              {staffPayoutRows.map(({ member, payout }) => (
-                <div key={member.id} className="flex justify-between text-sm">
-                  <span className="font-bold text-slate-700">
-                    {member.name}{" "}
-                    <span className="text-slate-400 font-semibold">
-                      · {member.role}
-                    </span>
-                  </span>
-                  <span className="font-extrabold text-slate-900">
-                    {formatKES(payout)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
         )}
 
         {vendorPaymentsInRangeList.length > 0 && (
