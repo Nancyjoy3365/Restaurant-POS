@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { Calendar } from "lucide-react";
 
-type Preset = "this-week" | "this-month" | "last-month";
+export type Preset = "this-week" | "this-month" | "last-month";
 
 const PRESETS: { id: Preset; label: string }[] = [
   { id: "this-week", label: "This week" },
@@ -33,12 +33,17 @@ function presetDates(preset: Preset, now = new Date()): [string, string] {
   return [toDateInputValue(new Date(y, m - 1, 1)), toDateInputValue(new Date(y, m, 0))];
 }
 
-/** Whether [from, to] is exactly one of the preset ranges (This week, etc.). */
-export function isPresetRange(from: string, to: string): boolean {
-  return PRESETS.some((p) => {
+/** The preset (This week, etc.) that [from, to] exactly matches, if any. */
+export function presetFor(from: string, to: string): Preset | undefined {
+  return PRESETS.find((p) => {
     const [f, t] = presetDates(p.id);
     return f === from && t === to;
-  });
+  })?.id;
+}
+
+/** Whether [from, to] is exactly one of the preset ranges (This week, etc.). */
+export function isPresetRange(from: string, to: string): boolean {
+  return presetFor(from, to) !== undefined;
 }
 
 export default function DateRangeFilter({
@@ -54,10 +59,7 @@ export default function DateRangeFilter({
 
   // A preset is highlighted only while the dates still match it, so picking
   // your own dates simply un-highlights it.
-  const activePreset = PRESETS.find((p) => {
-    const [f, t] = presetDates(p.id);
-    return f === from && t === to;
-  })?.id;
+  const activePreset = presetFor(from, to);
 
   // Keep the range running forwards (earlier → later, never past today):
   // moving one end past the other drags the other end along with it.

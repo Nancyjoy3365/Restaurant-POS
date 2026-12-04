@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
 import { Calendar } from "lucide-react";
+import DateRangeFilter from "@/components/performance/DateRangeFilter";
 
 const TABS = [
   { href: "/reports", label: "Summary" },
@@ -17,10 +18,14 @@ export function ReportsHeader({
   from,
   to,
   onChange,
+  withPresets = false,
 }: {
   from: string;
   to: string;
   onChange: (from: string, to: string) => void;
+  // Show the Performance Tracker's date picker, with This week / This
+  // month / Last month buttons, instead of the plain two dates.
+  withPresets?: boolean;
 }) {
   const pathname = usePathname();
 
@@ -47,27 +52,31 @@ export function ReportsHeader({
           })}
         </nav>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 rounded-full border border-warm-200 bg-white px-3 py-2">
-          <Calendar size={14} className="text-accent-600 shrink-0" />
-          <input
-            type="date"
-            value={from}
-            onChange={(e) => e.target.value && onChange(e.target.value, to)}
-            className="text-xs font-extrabold text-accent-700 outline-none bg-transparent"
-          />
-        </label>
-        <span className="text-xs font-extrabold text-slate-400">to</span>
-        <label className="flex items-center gap-2 rounded-full border border-warm-200 bg-white px-3 py-2">
-          <Calendar size={14} className="text-accent-600 shrink-0" />
-          <input
-            type="date"
-            value={to}
-            onChange={(e) => e.target.value && onChange(from, e.target.value)}
-            className="text-xs font-extrabold text-accent-700 outline-none bg-transparent"
-          />
-        </label>
-      </div>
+      {withPresets ? (
+        <DateRangeFilter from={from} to={to} onChange={onChange} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 rounded-full border border-warm-200 bg-white px-3 py-2">
+            <Calendar size={14} className="text-accent-600 shrink-0" />
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => e.target.value && onChange(e.target.value, to)}
+              className="text-xs font-extrabold text-accent-700 outline-none bg-transparent"
+            />
+          </label>
+          <span className="text-xs font-extrabold text-slate-400">to</span>
+          <label className="flex items-center gap-2 rounded-full border border-warm-200 bg-white px-3 py-2">
+            <Calendar size={14} className="text-accent-600 shrink-0" />
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => e.target.value && onChange(from, e.target.value)}
+              className="text-xs font-extrabold text-accent-700 outline-none bg-transparent"
+            />
+          </label>
+        </div>
+      )}
     </header>
   );
 }

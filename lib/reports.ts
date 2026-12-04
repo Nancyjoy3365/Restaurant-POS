@@ -307,6 +307,56 @@ export function itemsWeekMonthReport(
   }));
 }
 
+export interface ItemPeriodRow {
+  key: string;
+  name: string;
+  previous: number;
+  selected: number;
+}
+
+export interface ItemPeriodGroup {
+  group: SalesGroup;
+  rows: ItemPeriodRow[];
+}
+
+// Units sold per item in the picked dates and in the same number of days
+// just before them — the items version of the Performance Tracker's
+// "Orders in Selected Dates" table.
+export function itemsPeriodComparisonReport(
+  receipts: Receipt[],
+  menu: MenuItem[],
+  selected: { start: Date; end: Date },
+  previous: { start: Date; end: Date }
+): ItemPeriodGroup[] {
+  const byGroup = new Map<SalesGroup, Map<string, ItemPeriodRow>>();
+  const windows = [
+    ["previous", previous],
+    ["selected", selected],
+  ] as const;
+
+  for (const [k, { start, end }] of windows) {
+    const inWindow = receipts.filter(
+      (r) => r.issuedAt >= start.getTime() && r.issuedAt <= end.getTime()
+    );
+    for (const g of itemsSoldReport(inWindow, menu).groups) {
+      const rows = byGroup.get(g.group) ?? new Map<string, ItemPeriodRow>();
+      for (const r of g.rows) {
+        const row = rows.get(r.key) ?? { key: r.key, name: r.name, previous: 0, selected: 0 };
+        row[k] += r.total;
+        rows.set(r.key, row);
+      }
+      byGroup.set(g.group, rows);
+    }
+  }
+
+  return SALES_GROUP_ORDER.filter((g) => byGroup.has(g)).map((group) => ({
+    group,
+    rows: Array.from(byGroup.get(group)!.values()).sort(
+      (a, b) => b.selected - a.selected || b.previous - a.previous || a.name.localeCompare(b.name)
+    ),
+  }));
+}
+
 export interface WaiterSalesRow {
   waiterId: string;
   name: string;

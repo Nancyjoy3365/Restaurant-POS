@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { TrendingUp } from "lucide-react";
+import { Award, Medal, TrendingUp } from "lucide-react";
 import type { Ticket } from "@/lib/types";
 import {
   monthWeekReport,
@@ -156,6 +156,15 @@ export default function WeekOnWeekReport({
 
   return (
     <section className="space-y-4 pt-2">
+      <div>
+        <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+          <Award size={18} className="text-accent-600" /> Most Improved
+        </h2>
+        <p className="text-xs font-semibold text-slate-500 mt-0.5">
+          Last week compared with the week before · top three by gain in orders
+        </p>
+      </div>
+
       {mostImproved.length === 0 && rows.length > 0 && (
         <div className="rounded-2xl border border-warm-200 bg-white px-4 py-3 text-sm font-bold text-slate-500">
           No waiter completed more orders last week than the week before, so there&apos;s no
@@ -169,28 +178,43 @@ export default function WeekOnWeekReport({
             <div
               key={r.waiterId}
               className={clsx(
-                "rounded-2xl border px-4 py-3 flex items-center gap-3",
-                i === 0 ? "border-amber-300 bg-amber-50" : "border-warm-200 bg-white"
+                "rounded-2xl border overflow-hidden flex flex-col",
+                i === 0
+                  ? "border-amber-300 bg-amber-50 ring-2 ring-amber-100"
+                  : "border-warm-200 bg-white"
               )}
             >
-              <span
+              {/* Gold strip for the top spot; plain strips for the rest. */}
+              <div
                 className={clsx(
-                  "h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-white font-black text-xs",
-                  avatarColorFor(r.waiterId)
+                  "flex items-center gap-1.5 px-4 py-1.5 text-xs font-black uppercase tracking-wide",
+                  i === 0
+                    ? "bg-amber-400 text-white"
+                    : "bg-warm-50 text-slate-500 border-b border-warm-200"
                 )}
               >
-                {initials(r.name)}
-              </span>
-              <div className="min-w-0">
-                <div className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">
-                  {i === 0 ? "Most improved" : `#${i + 1} most improved`}
-                </div>
-                <div className="font-extrabold text-slate-900 truncate">{r.name}</div>
-                <div className="text-xs font-bold text-status-free">
-                  {formatGrowth(r.wowGrowth)} {r.wowGrowth === 1 ? "order" : "orders"} ·{" "}
-                  <span className="text-slate-500">
-                    {r.previousWeek} → {r.lastWeek}
+                <Medal size={14} />
+                {i === 0 ? "Most Improved of the Week" : `#${i + 1} Most Improved`}
+              </div>
+              <div className="flex-1 flex items-end">
+                <div className="w-full px-4 py-3 flex items-center gap-3">
+                  <span
+                    className={clsx(
+                      "h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-white font-black text-xs",
+                      avatarColorFor(r.waiterId)
+                    )}
+                  >
+                    {initials(r.name)}
                   </span>
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-slate-900 truncate">{r.name}</div>
+                    <div className="text-xs font-bold text-status-free">
+                      {formatGrowth(r.wowGrowth)} {r.wowGrowth === 1 ? "order" : "orders"} ·{" "}
+                      <span className="text-slate-500">
+                        {r.previousWeek} → {r.lastWeek}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -198,7 +222,7 @@ export default function WeekOnWeekReport({
         </div>
       )}
 
-      <div>
+      <div className="pt-4">
         <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
           <TrendingUp size={18} className="text-accent-600" /> Weekly &amp; Monthly Orders
         </h2>

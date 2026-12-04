@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { CalendarRange } from "lucide-react";
+import { Award, CalendarRange } from "lucide-react";
 import type { Ticket } from "@/lib/types";
 import { ordersCompletedInRange } from "@/lib/performance";
 import { avatarColorFor, initials } from "@/components/tickets/ticketStatus";
@@ -78,6 +78,15 @@ export default function PeriodComparisonReport({
 
   return (
     <section className="space-y-4 pt-2">
+      <div>
+        <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+          <Award size={18} className="text-accent-600" /> Most Improved
+        </h2>
+        <p className="text-xs font-semibold text-slate-500 mt-0.5">
+          Selected dates compared with the same number of days just before · top three by gain in orders
+        </p>
+      </div>
+
       {mostImproved.length === 0 && rows.length > 0 && (
         <div className="rounded-2xl border border-warm-200 bg-white px-4 py-3 text-sm font-bold text-slate-500">
           No waiter completed more orders in the selected dates than in the same number of days
@@ -120,7 +129,7 @@ export default function PeriodComparisonReport({
         </div>
       )}
 
-      <div>
+      <div className="pt-4">
         <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
           <CalendarRange size={18} className="text-accent-600" /> Orders in Selected Dates
         </h2>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import clsx from "clsx";
 import {
   Trophy,
+  Medal,
   ClipboardCheck,
   Star,
   ArrowUp,
@@ -28,6 +29,7 @@ import WeekOnWeekReport from "@/components/performance/WeekOnWeekReport";
 import DailyOrdersChart from "@/components/performance/DailyOrdersChart";
 import DateRangeFilter, {
   isPresetRange,
+  presetFor,
   toDateInputValue,
 } from "@/components/performance/DateRangeFilter";
 import PeriodComparisonReport from "@/components/performance/PeriodComparisonReport";
@@ -119,6 +121,18 @@ export default function PerformanceTrackerPage() {
   // "#1" — meaningless, so it's hidden for them.
   const isWaiterView = currentStaff?.role === "Waiter";
 
+  // "This week" crowns an Employee of the Week; "This month" / "Last month"
+  // an Employee of the Month — the waiter with the most orders in those dates.
+  const preset = presetFor(fromDate, toDate);
+  const topRow = listRows[0];
+  const employeeOf =
+    !isWaiterView && preset && topRow && topRow.orders > 0
+      ? {
+          title: preset === "this-week" ? "Employee of the Week" : "Employee of the Month",
+          waiterId: topRow.waiter.id,
+        }
+      : null;
+
   return (
     <div className="flex-1 flex flex-col lg:h-full lg:overflow-hidden">
       <header className="sticky top-0 z-10 shrink-0 min-h-16 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3 border-b border-warm-200 bg-white">
@@ -163,12 +177,16 @@ export default function PerformanceTrackerPage() {
       </header>
 
       <main className="flex-1 lg:min-h-0 overflow-y-auto p-6 space-y-6">
-        <p className="text-sm font-bold text-slate-500">
-          {rangeLabel}
-          {!isWaiterView && waiters.length > 1 && (
-            <span className="text-slate-400"> · Ranked by orders</span>
-          )}
-        </p>
+        <div>
+          <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+            <Trophy size={18} className="text-accent-600" />
+            {isWaiterView ? "My Orders" : "Waiter Rankings"}
+          </h2>
+          <p className="text-xs font-semibold text-slate-500 mt-0.5">
+            {rangeLabel}
+            {!isWaiterView && waiters.length > 1 && " · Ranked by orders completed"}
+          </p>
+        </div>
 
         {waiters.length === 0 ? (
           <p className="text-slate-400 font-semibold text-center py-16">
@@ -312,43 +330,50 @@ export default function PerformanceTrackerPage() {
               // the original staff-array order.
               const rank = rankById.get(waiter.id);
               const showRank = !isWaiterView && rank !== undefined && orders > 0;
+              const isEmployeeOf = employeeOf?.waiterId === waiter.id;
+              const isTopRank = showRank && rank === 1;
 
               return (
                 <div
                   key={waiter.id}
-                  className="rounded-2xl border border-warm-200 bg-white shadow-sm overflow-hidden"
+                  className={clsx(
+                    // Subgrid rows line up every card's header and priority
+                    // section with its neighbours, whatever their heights.
+                    "row-span-2 grid grid-rows-subgrid gap-0 rounded-2xl border bg-white shadow-sm overflow-hidden",
+                    isTopRank ? "border-amber-300 ring-2 ring-amber-100" : "border-warm-200"
+                  )}
                 >
-                  <div className="px-4 py-3 border-b border-warm-200">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <Trophy size={16} className="shrink-0 text-accent-600" />
-                          <span className="font-extrabold text-slate-900 truncate">
-                            {waiter.name}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 mt-0.5 text-xs font-semibold text-slate-500">
-                          <ClipboardCheck size={12} />
-                          {orders} {orders === 1 ? "order" : "orders"} completed
+                  <div className="flex flex-col border-b border-warm-200">
+                    {/* Rank strip: gold for #1 (Employee of the Week/Month
+                        when a preset is picked), plain for everyone else. */}
+                    {showRank && (
+                      <div
+                        className={clsx(
+                          "flex items-center gap-1.5 px-4 py-1.5 text-xs font-black uppercase tracking-wide",
+                          isTopRank
+                            ? "bg-amber-400 text-white"
+                            : "bg-warm-50 text-slate-500 border-b border-warm-200"
+                        )}
+                      >
+                        {isTopRank ? <Medal size={14} /> : <Trophy size={14} />}
+                        {isEmployeeOf ? employeeOf.title : `#${rank} in orders`}
+                      </div>
+                    )}
+                    <div className="flex-1 flex flex-col justify-end px-4 py-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <Trophy size={16} className="shrink-0 text-accent-600" />
+                            <span className="font-extrabold text-slate-900 truncate">
+                              {waiter.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 mt-0.5 text-xs font-semibold text-slate-500">
+                            <ClipboardCheck size={12} />
+                            {orders} {orders === 1 ? "order" : "orders"} completed
+                          </div>
                         </div>
                       </div>
-                      {showRank && (
-                        <span
-                          className={clsx(
-                            "shrink-0 flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-black whitespace-nowrap shadow-sm",
-                            rank === 1
-                              ? "bg-amber-400 text-white ring-2 ring-amber-200"
-                              : rank === 2
-                              ? "bg-slate-500 text-white ring-2 ring-slate-200"
-                              : rank === 3
-                              ? "bg-orange-500 text-white ring-2 ring-orange-200"
-                              : "bg-warm-50 border border-warm-200 text-slate-600"
-                          )}
-                        >
-                          {rank === 1 && <Trophy size={15} />}
-                          #{rank} in orders
-                        </span>
-                      )}
                     </div>
                   </div>
 
@@ -356,24 +381,27 @@ export default function PerformanceTrackerPage() {
                       viewer here — the List view/table below still keeps
                       the full per-item detail for Admin's deeper drill-down
                       (priorityTallies, untouched). */}
-                  {priorityCategoryTallies.length > 0 && (
-                    <div className="px-4 py-3 border-t border-warm-200 bg-warm-50">
-                      <div className="flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-400 mb-1.5">
-                        <Star size={12} className="text-amber-500" /> Priority
-                        Products Sold
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {priorityCategoryTallies.map((t) => (
-                          <span
-                            key={t.category}
-                            className="rounded-full bg-white border border-warm-200 text-xs font-bold text-slate-700 px-2.5 py-1"
-                          >
-                            {t.category} ×{t.qty}
-                          </span>
-                        ))}
-                      </div>
+                  <div className="px-4 py-3 bg-warm-50">
+                    <div className="flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wide text-slate-400 mb-1.5">
+                      <Star size={12} className="text-amber-500" /> Priority
+                      Products Sold
                     </div>
-                  )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {priorityCategoryTallies.map((t) => (
+                        <span
+                          key={t.category}
+                          className="rounded-full bg-white border border-warm-200 text-xs font-bold text-slate-700 px-2.5 py-1"
+                        >
+                          {t.category} ×{t.qty}
+                        </span>
+                      ))}
+                      {priorityCategoryTallies.length === 0 && (
+                        <span className="text-xs font-semibold italic text-slate-400">
+                          No sales yet
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
               );
             })}

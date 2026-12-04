@@ -49,7 +49,16 @@ function sumRows(rows: ItemWeekMonthRow[]): Figures {
 }
 
 // Same column order as the waiter table on the Performance Tracker.
-function FigureCells({ f, strong = false }: { f: Figures; strong?: boolean }) {
+function FigureCells({
+  f,
+  strong = false,
+  current,
+}: {
+  f: Figures;
+  strong?: boolean;
+  // Replaces the current-week figure (one picked day's units).
+  current?: number;
+}) {
   const num = clsx("px-3 py-2 text-right tabular-nums", strong ? "font-black" : "font-bold");
   const weekDiff = f.lastWeek - f.previousWeek;
   const monthDiff = f.monthToDate - f.lastMonth;
@@ -58,7 +67,7 @@ function FigureCells({ f, strong = false }: { f: Figures; strong?: boolean }) {
       <td className={clsx(num, "text-slate-500")}>{f.previousWeek}</td>
       <td className={clsx(num, "text-slate-700")}>{f.lastWeek}</td>
       <td className={clsx(num, growthClass(weekDiff))}>{formatGrowth(weekDiff)}</td>
-      <td className={clsx(num, "text-slate-900")}>{f.currentWeek}</td>
+      <td className={clsx(num, "text-slate-900")}>{current ?? f.currentWeek}</td>
       <td className="w-4 border-l border-warm-200" aria-hidden />
       <td className={clsx(num, "text-slate-500")}>{f.lastMonth}</td>
       <td className={clsx(num, "text-slate-900")}>{f.monthToDate}</td>
@@ -71,12 +80,16 @@ export function ItemsWeekMonthTable({
   groups,
   periods,
   isToday,
+  selectedDay,
 }: {
   groups: ItemWeekMonthGroup[];
   periods: WeekMonthPeriods;
   // Whether the "as of" date is today (labels say Current Week / Month to
   // Date) or an earlier date picked on the page.
   isToday: boolean;
+  // One past day picked: the current-week column shows just that day's
+  // units ("Selected Period"), as on the Performance Tracker.
+  selectedDay?: { date: Date; units: Map<string, number> };
 }) {
   const [filter, setFilter] = useState<GroupFilter>("All");
   const visibleGroups = filter === "All" ? groups : groups.filter((g) => g.group === filter);
@@ -90,10 +103,15 @@ export function ItemsWeekMonthTable({
     { label: "Previous Week", sub: rangeText(periods.previousWeek), muted: true },
     { label: "Last Week", sub: rangeText(periods.lastWeek) },
     { label: "Week Difference", sub: "last vs previous week" },
-    {
-      label: isToday ? "Current Week" : "Selected Week",
-      sub: `${rangeText(periods.currentWeek)} (${periods.currentWeek.days}d)`,
-    },
+    selectedDay
+      ? {
+          label: "Selected Period",
+          sub: `${ordinal(selectedDay.date.getDate())} ${monthShort(selectedDay.date)}`,
+        }
+      : {
+          label: isToday ? "Current Week" : "Selected Week",
+          sub: `${rangeText(periods.currentWeek)} (${periods.currentWeek.days}d)`,
+        },
     { label: "Last Month", sub: rangeText(periods.lastMonth), muted: true, divider: true },
     {
       label: isCurrentMonth
@@ -103,6 +121,9 @@ export function ItemsWeekMonthTable({
     },
     { label: "Month Difference", sub: "vs same days last month" },
   ];
+
+  const dayUnits = (rows: ItemWeekMonthRow[]) =>
+    selectedDay ? rows.reduce((t, r) => t + (selectedDay.units.get(r.key) ?? 0), 0) : undefined;
 
   return (
     <div className="rounded-xl border border-warm-200 bg-white p-5 space-y-4">
@@ -160,19 +181,35 @@ export function ItemsWeekMonthTable({
                         {g.group}
                       </span>
                     </td>
-                    <FigureCells f={sumRows(g.rows)} strong />
+                    <td colSpan={4} />
+                    <td className="w-4 border-l border-warm-200" aria-hidden />
+                    <td colSpan={3} />
                   </tr>
                   {g.rows.map((row) => (
                     <tr key={row.key} className="border-t border-warm-100">
                       <td className="px-4 py-2 font-bold text-slate-700">{row.name}</td>
-                      <FigureCells f={row} />
+                      <FigureCells f={row} current={dayUnits([row])} />
                     </tr>
                   ))}
+                  {/* Category total at the bottom of its items (skipped when
+                      only one category is showing — the Total row covers it). */}
+                  {visibleGroups.length > 1 && (
+                    <tr className="border-t border-warm-200 bg-warm-50/60">
+                      <td className="px-4 py-2 text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                        {g.group} total
+                      </td>
+                      <FigureCells f={sumRows(g.rows)} strong current={dayUnits(g.rows)} />
+                    </tr>
+                  )}
                 </Fragment>
               ))}
               <tr className="border-t-2 border-warm-200 bg-warm-50">
                 <td className="px-4 py-3 font-black text-slate-900">Total</td>
-                <FigureCells f={sumRows(visibleGroups.flatMap((g) => g.rows))} strong />
+                <FigureCells
+                  f={sumRows(visibleGroups.flatMap((g) => g.rows))}
+                  strong
+                  current={dayUnits(visibleGroups.flatMap((g) => g.rows))}
+                />
               </tr>
             </tbody>
           </table>
